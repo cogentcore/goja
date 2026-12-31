@@ -4601,6 +4601,9 @@ func (d *bindVars) exec(vm *vm) {
 type bindGlobal struct {
 	vars, funcs, lets, consts []unistring.String
 
+	// blockFuncs are the vars of functions declared in blocks (see hoistBlockFunctions).
+	blockFuncs []unistring.String
+
 	deletable bool
 }
 
@@ -4619,6 +4622,7 @@ func (b *bindGlobal) exec(vm *vm) {
 	}
 	vm.createGlobalFuncBindings(b.funcs, b.deletable)
 	vm.createGlobalVarBindings(b.vars, b.deletable)
+	vm.createGlobalBlockFuncVars(b.blockFuncs, b.deletable)
 	vm.pc++
 }
 

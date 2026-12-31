@@ -7489,3 +7489,45 @@ func TestDummyModeNoScopeSideEffects(t *testing.T) {
 	checkStashless("g", `function g() { if (false) { arguments; } return 1; }`)
 	checkStashless("h", `function h() { if (false) { (() => a); } var a = 1; return a; }`)
 }
+
+func TestBlockFunctions(t *testing.T) {
+	for name, src := range map[string]string{
+		"func":      `(function() { var u = typeof f; { function f() { return 1; } } return u === "undefined" && f() === 1; })()`,
+		"if":        `(function() { if (true) function f() { return 1; } else function g() {} return f() === 1 && g === undefined; })()`,
+		"closure":   `(function() { { function f() { return x; } var x = 2; } return (() => f())() === 2; })()`,
+		"param":     `(function(f) { { function f() {} } return f === 1; })(1)`,
+		"defaults":  `(function(a = 1) { { function f() { return a; } } return f() === 1; })()`,
+		"let":       `(function() { let f = 1; { function f() {} } return f === 1; })()`,
+		"outerLet":  `(function() { { let f = 1; { function f() {} } } return typeof f === "undefined"; })()`,
+		"forLet":    `(function() { for (let f; ;) { { function f() {} } break; } return typeof f === "undefined"; })()`,
+		"catch":     `(function() { try { throw 1 } catch (f) { { function f() { return 2; } } } return f() === 2; })()`,
+		"switch":    `(function() { switch (1) { case 1: function f() { return 1; } } return f() === 1; })()`,
+		"assigned":  `(function() { { f = 1; function f() {} f = 2; } return f === 1; })()`,
+		"strict":    `(function() { "use strict"; { function f() {} } return typeof f === "undefined"; })()`,
+		"eval":      `(function() { eval("{ function f() { return 1; } }"); return f() === 1; })()`,
+		"evalLet":   `(function() { { let f = 1; eval("{ function f() {} }"); } return typeof f === "undefined"; })()`,
+		"evalIn":    `(function() { var x = 1; { function f() { return x; } eval("x = 3"); } return f() === 3; })()`,
+		"with":      `(function() { with ({f: 1}) { function f() { return 1; } } return f() === 1; })()`,
+		"callee":    `(function f() { { function f() { return 1; } } return f() === 1; })()`,
+		"generator": `(function() { { function* f() {} } return typeof f === "undefined"; })()`,
+		"global":    `var u = typeof gf; { function gf() { return 1; } } u === "undefined" && gf() === 1 && globalThis.gf === gf;`,
+		"arguments": `(function() { { function arguments() {} } return typeof arguments === "object"; })()`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			testScript(src, valueTrue, t)
+		})
+	}
+
+	vm := New()
+	_, err := vm.RunString(`let f = 1;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := vm.RunString(`{ function f() {} } f`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ToInteger() != 1 {
+		t.Fatalf("the function was assigned to a let of another script: %v", v)
+	}
+}

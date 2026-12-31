@@ -3,6 +3,8 @@ package goja
 import (
 	"fmt"
 	"sync"
+
+	"github.com/dop251/goja/unistring"
 )
 
 func (r *Runtime) builtin_Object(args []Value, newTarget *Object) *Object {
@@ -111,15 +113,25 @@ func (r *Runtime) object_getOwnPropertySymbols(call FunctionCall) Value {
 	return r.newArrayValues(obj.self.symbols(true, nil))
 }
 
+// descriptorField returns the given field of a property descriptor object, or nil if it does not
+// have it. The absence is tested as such, because the value of a field that is absent may
+// be undefined rather than nil (if the object is a Proxy or inherits from one).
+func descriptorField(o *Object, name unistring.String) Value {
+	if !o.self.hasPropertyStr(name) {
+		return nil
+	}
+	return nilSafe(o.self.getStr(name, nil))
+}
+
 func (r *Runtime) toValueProp(v Value) *valueProperty {
 	if v == nil || v == _undefined {
 		return nil
 	}
 	obj := r.toObject(v)
-	getter := obj.self.getStr("get", nil)
-	setter := obj.self.getStr("set", nil)
-	writable := obj.self.getStr("writable", nil)
-	value := obj.self.getStr("value", nil)
+	getter := descriptorField(obj, "get")
+	setter := descriptorField(obj, "set")
+	writable := descriptorField(obj, "writable")
+	value := descriptorField(obj, "value")
 	if (getter != nil || setter != nil) && (value != nil || writable != nil) {
 		r.typeErrorResult(true, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute")
 	}
@@ -128,10 +140,10 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 	if writable != nil && writable.ToBoolean() {
 		ret.writable = true
 	}
-	if e := obj.self.getStr("enumerable", nil); e != nil && e.ToBoolean() {
+	if e := descriptorField(obj, "enumerable"); e != nil && e.ToBoolean() {
 		ret.enumerable = true
 	}
-	if c := obj.self.getStr("configurable", nil); c != nil && c.ToBoolean() {
+	if c := descriptorField(obj, "configurable"); c != nil && c.ToBoolean() {
 		ret.configurable = true
 	}
 	ret.value = value
@@ -161,25 +173,23 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 
 func (r *Runtime) toPropertyDescriptor(v Value) (ret PropertyDescriptor) {
 	if o, ok := v.(*Object); ok {
-		descr := o.self
-
 		// Save the original descriptor for reference
 		ret.jsDescriptor = o
 
-		ret.Value = descr.getStr("value", nil)
+		ret.Value = descriptorField(o, "value")
 
-		if p := descr.getStr("writable", nil); p != nil {
+		if p := descriptorField(o, "writable"); p != nil {
 			ret.Writable = ToFlag(p.ToBoolean())
 		}
-		if p := descr.getStr("enumerable", nil); p != nil {
+		if p := descriptorField(o, "enumerable"); p != nil {
 			ret.Enumerable = ToFlag(p.ToBoolean())
 		}
-		if p := descr.getStr("configurable", nil); p != nil {
+		if p := descriptorField(o, "configurable"); p != nil {
 			ret.Configurable = ToFlag(p.ToBoolean())
 		}
 
-		ret.Getter = descr.getStr("get", nil)
-		ret.Setter = descr.getStr("set", nil)
+		ret.Getter = descriptorField(o, "get")
+		ret.Setter = descriptorField(o, "set")
 
 		if ret.Getter != nil && ret.Getter != _undefined {
 			if _, ok := r.toObject(ret.Getter).self.assertCallable(); !ok {

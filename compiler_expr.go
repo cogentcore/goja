@@ -1502,6 +1502,7 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 		e.c.emit(nil)
 		e.c.compileDeclList(e.declarationList, false)
 		e.c.createFunctionBindings(funcs)
+		e.createBlockFunctionBindings(body)
 		e.c.compileLexicalDeclarationsFuncBody(body, calleeBinding)
 		if e.typ != funcArrow {
 			// A var named 'arguments' in the body starts with the arguments object, unless
@@ -1527,6 +1528,7 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 		}
 		e.c.compileDeclList(e.declarationList, true)
 		e.c.createFunctionBindings(funcs)
+		e.createBlockFunctionBindings(body)
 		e.c.compileLexicalDeclarations(body, true)
 		if e.isExpr && e.name != nil {
 			if b, created := s.bindNameLexical(e.name.Name, false, 0); created {
@@ -1714,6 +1716,27 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 	e.c.p = savedPrg
 
 	return
+}
+
+// createBlockFunctionBindings creates the vars of the functions declared in the blocks of the body.
+func (e *compiledFunctionLiteral) createBlockFunctionBindings(body []ast.Statement) {
+	names := e.c.hoistBlockFunctions(body, func(name unistring.String) (isParam bool) {
+		check := func(n unistring.String, _ int) {
+			if n == name {
+				isParam = true
+			}
+		}
+		for _, item := range e.parameterList.List {
+			e.c.createBindings(item.Target, check)
+		}
+		if e.parameterList.Rest != nil {
+			e.c.createBindings(e.parameterList.Rest, check)
+		}
+		return isParam || name == "arguments"
+	})
+	for _, name := range names {
+		e.c.scope.bindName(name)
+	}
 }
 
 func (e *compiledFunctionLiteral) emitGetter(putOnStack bool) {

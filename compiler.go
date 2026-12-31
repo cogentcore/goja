@@ -91,6 +91,9 @@ type compiler struct {
 
 	stringCache map[unistring.String]Value
 	dummyMode   bool
+
+	// functions declared in blocks that are also declared as vars (see hoistBlockFunctions)
+	blockFuncs map[*ast.FunctionDeclaration]struct{}
 }
 
 type binding struct {
@@ -1000,15 +1003,22 @@ func (c *compiler) compile(in *ast.Program, strict, inGlobal bool, evalVm *vm) {
 	for i, b := range scope.bindings {
 		vars[i] = b.name
 	}
-	if len(vars) > 0 && !ownVarScope && ownLexScope {
+	var blockFuncs []unistring.String
+	if !strict {
+		blockFuncs = c.hoistBlockFunctions(in.Body, func(name unistring.String) bool {
+			return eval && !inGlobal && c.evalDeclaresLexical(name)
+		})
+	}
+	if len(vars)+len(blockFuncs) > 0 && !ownVarScope && ownLexScope {
 		if inGlobal {
 			c.emit(&bindGlobal{
-				vars:      vars[numFuncs:],
-				funcs:     vars[:numFuncs],
-				deletable: eval,
+				vars:       vars[numFuncs:],
+				funcs:      vars[:numFuncs],
+				blockFuncs: blockFuncs,
+				deletable:  eval,
 			})
 		} else {
-			c.emit(&bindVars{names: vars, deletable: eval})
+			c.emit(&bindVars{names: append(vars, blockFuncs...), deletable: eval})
 		}
 	}
 	var enter *enterBlock
@@ -1023,7 +1033,7 @@ func (c *compiler) compile(in *ast.Program, strict, inGlobal bool, evalVm *vm) {
 			c.emit(enter)
 		}
 	}
-	if len(scope.bindings) > 0 && !ownLexScope {
+	if len(scope.bindings)+len(blockFuncs) > 0 && !ownLexScope {
 		var lets, consts []unistring.String
 		for _, b := range c.scope.bindings[numFuncs+numVars:] {
 			if b.isConst {
@@ -1033,10 +1043,11 @@ func (c *compiler) compile(in *ast.Program, strict, inGlobal bool, evalVm *vm) {
 			}
 		}
 		c.emit(&bindGlobal{
-			vars:   vars[numFuncs:],
-			funcs:  vars[:numFuncs],
-			lets:   lets,
-			consts: consts,
+			vars:       vars[numFuncs:],
+			funcs:      vars[:numFuncs],
+			lets:       lets,
+			consts:     consts,
+			blockFuncs: blockFuncs,
 		})
 	}
 	if !inGlobal || ownVarScope {

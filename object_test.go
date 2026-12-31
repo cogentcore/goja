@@ -843,3 +843,13 @@ func BenchmarkAddString(b *testing.B) {
 		}
 	}
 }
+
+func TestPropertyDescriptorInheritsProxy(t *testing.T) {
+	const SCRIPT = `
+	const parent = new Proxy({}, {get() { return undefined; }});
+	const desc = Object.create(parent, {value: {value: 1}});
+	const o = Object.defineProperty({}, "a", desc);
+	o.a === 1 && Object.create({}, {a: desc}).a === 1 && Object.getOwnPropertyDescriptor(o, "a").writable === false;
+	`
+	testScript(SCRIPT, valueTrue, t)
+}
